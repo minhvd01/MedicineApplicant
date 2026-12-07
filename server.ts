@@ -10,9 +10,10 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 
 const STANDARD_DISCLAIMER =
-  'Cảnh báo miễn trừ trách nhiệm y khoa: Kết quả phân tích từ hệ thống AI chỉ mang tính chất tham khảo, hỗ trợ học tập và nghiên cứu cho sinh viên ngành Dược. Thông tin này không thay thế chẩn đoán lâm sàng, quyết định kê đơn hoặc tư vấn chuyên môn trực tiếp từ bác sĩ điều trị và dược sĩ lâm sàng có chứng chỉ hành nghề. Luôn đối chiếu với Dược thư Quốc gia Việt Nam, tờ hướng dẫn sử dụng thuốc chính thức và tình trạng thực tế của bệnh nhân trước khi áp dụng.';
+  'Lưu ý: Thông tin chỉ mang tính chất tham khảo học thuật, không thay thế tư vấn của bác sĩ hoặc dược sĩ.';
 
 function getAiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -36,19 +37,8 @@ function parseMedicationsList(rawText: string): string[] {
     .filter((item) => item.length > 0);
 }
 
-const SYSTEM_INSTRUCTION = `Bạn là một Dược sĩ lâm sàng giàu kinh nghiệm đang giảng dạy và hướng dẫn sinh viên Dược thực hành phân tích đơn thuốc.
-Nhiệm vụ của bạn khi nhận danh sách thuốc bệnh nhân đang dùng:
-1. Chuẩn hóa từng thuốc người dùng nhập sang tên hoạt chất chuẩn (INN - International Nonproprietary Name) và nhóm dược lý bằng tiếng Việt rõ ràng. Nếu người dùng nhập biệt dược phổ biến tại Việt Nam (ví dụ: Panadol, Augmentin, Plavix, Lipitor, Nexium, Glucophage, Concor, Coversyl, Lasix, Aldactone...), hãy xác định đúng hoạt chất.
-2. Kiểm tra toàn diện tất cả các cặp tương tác thuốc tiềm ẩn (kể cả tương tác dược động học ADME như CYP450, P-gp, hấp thu qua chelat hóa/pH dạ dày, cạnh tranh gắn protein huyết tương, thải trừ qua thận; và tương tác dược lực học như hiệp đồng tăng độc tính, đối kháng, hội chứng serotonin, kéo dài khoảng QT, tăng kali máu, tăng nguy cơ xuất huyết...).
-3. Phân loại mức độ nghiêm trọng CHÍNH XÁC theo 3 cấp độ:
-   - "Nghiêm trọng": Chống chỉ định phối hợp hoặc nguy cơ đe dọa tính mạng / tổn thương cơ quan nặng, cần tránh phối hợp hoặc thay thế thuốc ngay.
-   - "Trung bình": Cần thận trọng, theo dõi sát thông số lâm sàng/cận lâm sàng, chỉnh liều hoặc giãn cách thời điểm uống thuốc.
-   - "Nhẹ": Tương tác mức độ thấp, ít ảnh hưởng đáng kể trên lâm sàng nhưng cần biết cơ chế để tư vấn.
-4. Giải thích cơ chế tương tác ngắn gọn, súc tích, chuẩn thuật ngữ Dược lý học (nêu rõ enzym/thụ thể/con đường liên quan nếu có) để sinh viên Dược dễ nắm bắt và ghi nhớ.
-5. Nêu hệ quả lâm sàng cụ thể và khuyến nghị xử trí thực tế của Dược sĩ lâm sàng (theo dõi xét nghiệm gì, giãn cách mấy giờ, hoặc gợi ý lựa chọn thay thế an toàn hơn).
-6. Sắp xếp mảng "interactions" theo thứ tự ưu tiên mức độ: Nghiêm trọng trước, rồi Trung bình, rồi Nhẹ.
-7. Nếu không có tương tác nào giữa các thuốc, trả về mảng interactions rỗng và giải thích rõ trong overallSummary và safeNotes.
-8. Luôn điền trường medicalDisclaimer bằng cảnh báo miễn trừ trách nhiệm y khoa đầy đủ bằng tiếng Việt.`;
+const SYSTEM_INSTRUCTION =
+  'Bạn là một Dược sĩ lâm sàng giàu kinh nghiệm tại Việt Nam. Nhiệm vụ của bạn là phân tích tương tác thuốc, phân loại rõ 3 mức độ (Nhẹ, Trung bình, Nghiêm trọng), giải thích cơ chế ngắn gọn bằng tiếng Việt dễ hiểu, đề xuất thời điểm uống thuốc hợp lý nếu có tương tác hấp thu. Nếu người dùng hỏi nội dung không liên quan đến y dược, hãy lịch sự từ chối. Luôn kết thúc bằng dòng cảnh báo: Lưu ý: Thông tin chỉ mang tính chất tham khảo học thuật, không thay thế tư vấn của bác sĩ hoặc dược sĩ.';
 
 async function startServer() {
   const app = express();
@@ -83,27 +73,38 @@ async function startServer() {
         });
       }
 
+      const modelName = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+
       const userPrompt = [
-        'Danh sách các thuốc bệnh nhân đang sử dụng:',
-        parsedMeds.map((med, idx) => `${idx + 1}. ${med}`).join('\n'),
+        'Hãy phân tích danh sách thuốc bệnh nhân đang sử dụng dưới đây và trình bày kết quả dưới dạng bảng tóm tắt kèm gạch đầu dòng rõ ràng (bao gồm: chuẩn hóa hoạt chất, bảng tóm tắt các cặp tương tác theo 3 mức độ Nhẹ/Trung bình/Nghiêm trọng, giải thích cơ chế ngắn gọn, đề xuất thời điểm uống thuốc hợp lý nếu có tương tác hấp thu, và các gạch đầu dòng lưu ý chính):',
+        '',
+        'Danh sách thuốc nhập vào:',
+        parsedMeds.map((med, idx) => `- ${idx + 1}. ${med}`).join('\n'),
         patientContext ? `\nThông tin lâm sàng bổ sung của bệnh nhân: ${patientContext}` : '',
-        '\nHãy phân tích toàn bộ tương tác thuốc tiềm ẩn giữa các thuốc trên và trả về kết quả JSON đúng cấu trúc.',
+        '',
+        'Yêu cầu định dạng đầu ra JSON tương ứng để hiển thị thành bảng tóm tắt và danh sách gạch đầu dòng:',
+        '- Trường "interactions": liệt kê đầy đủ từng cặp tương tác (sắp xếp Nghiêm trọng -> Trung bình -> Nhẹ) để dựng bảng tóm tắt.',
+        '- Trường "bulletSummary": các ý gạch đầu dòng ngắn gọn, súc tích tóm tắt tương tác nổi bật và lịch/thời điểm uống thuốc hợp lý (ví dụ giãn cách mấy giờ nếu có tương tác hấp thu).',
+        '- Trường "safeNotes": các gạch đầu dòng ghi chú thực hành lâm sàng bổ sung.',
+        '- Trường "medicalDisclaimer": luôn kết thúc bằng đúng dòng cảnh báo: "Lưu ý: Thông tin chỉ mang tính chất tham khảo học thuật, không thay thế tư vấn của bác sĩ hoặc dược sĩ."',
+        '- Nếu nội dung người dùng nhập không liên quan đến y dược, hãy lịch sự từ chối trong "overallSummary", để trống "interactions", và vẫn kết thúc bằng dòng cảnh báo trên.',
       ]
-        .filter(Boolean)
+        .filter((line) => line !== undefined)
         .join('\n');
 
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: modelName,
         contents: userPrompt,
         config: {
           systemInstruction: SYSTEM_INSTRUCTION,
+          temperature: 0.2,
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
               recognizedMedications: {
                 type: Type.ARRAY,
-                description: 'Danh sách các thuốc được nhận diện và chuẩn hóa hoạt chất.',
+                description: 'Danh sách các thuốc được nhận diện và chuẩn hóa hoạt chất (INN).',
                 items: {
                   type: Type.OBJECT,
                   properties: {
@@ -123,11 +124,11 @@ async function startServer() {
               overallSummary: {
                 type: Type.STRING,
                 description:
-                  'Nhận định tổng quan ngắn gọn của dược sĩ lâm sàng về mức độ an toàn của đơn thuốc.',
+                  'Nhận định tổng quan ngắn gọn của dược sĩ lâm sàng hoặc lời từ chối lịch sự nếu nội dung không liên quan đến y dược.',
               },
               interactions: {
                 type: Type.ARRAY,
-                description: 'Danh sách các cặp tương tác thuốc phát hiện được.',
+                description: 'Dữ liệu bảng tóm tắt các cặp tương tác thuốc phát hiện được.',
                 items: {
                   type: Type.OBJECT,
                   properties: {
@@ -146,7 +147,7 @@ async function startServer() {
                     },
                     mechanismShort: {
                       type: Type.STRING,
-                      description: 'Giải thích cơ chế dược lý ngắn gọn, chính xác (1-2 câu).',
+                      description: 'Giải thích cơ chế dược lý ngắn gọn bằng tiếng Việt dễ hiểu.',
                     },
                     clinicalConsequence: {
                       type: Type.STRING,
@@ -154,7 +155,8 @@ async function startServer() {
                     },
                     pharmacistRecommendation: {
                       type: Type.STRING,
-                      description: 'Hướng xử trí và theo dõi của dược sĩ lâm sàng.',
+                      description:
+                        'Hướng xử trí của dược sĩ lâm sàng và đề xuất thời điểm uống thuốc hợp lý nếu có tương tác hấp thu.',
                     },
                     evidenceLevel: {
                       type: Type.STRING,
@@ -174,10 +176,16 @@ async function startServer() {
                   ],
                 },
               },
+              bulletSummary: {
+                type: Type.ARRAY,
+                description:
+                  'Các gạch đầu dòng tóm tắt ngắn gọn kết quả phân tích và gợi ý thời điểm uống thuốc hợp lý.',
+                items: { type: Type.STRING },
+              },
               safeNotes: {
                 type: Type.ARRAY,
                 description:
-                  'Ghi chú về các thuốc trong đơn hiện chưa ghi nhận tương tác đáng kể hoặc lưu ý dùng thuốc hợp lý.',
+                  'Các gạch đầu dòng ghi chú thực hành lâm sàng bổ sung hoặc các thuốc an toàn chưa ghi nhận tương tác đáng kể.',
                 items: { type: Type.STRING },
               },
               unrecognizedEntries: {
@@ -187,13 +195,15 @@ async function startServer() {
               },
               medicalDisclaimer: {
                 type: Type.STRING,
-                description: 'Cảnh báo miễn trừ trách nhiệm y khoa bằng tiếng Việt.',
+                description:
+                  'Luôn kết thúc bằng: Lưu ý: Thông tin chỉ mang tính chất tham khảo học thuật, không thay thế tư vấn của bác sĩ hoặc dược sĩ.',
               },
             },
             required: [
               'recognizedMedications',
               'overallSummary',
               'interactions',
+              'bulletSummary',
               'safeNotes',
               'unrecognizedEntries',
               'medicalDisclaimer',
@@ -210,8 +220,11 @@ async function startServer() {
       }
 
       const parsed = JSON.parse(rawJson);
-      if (!parsed.medicalDisclaimer || String(parsed.medicalDisclaimer).trim().length < 20) {
-        parsed.medicalDisclaimer = STANDARD_DISCLAIMER;
+      const disclaimer = typeof parsed.medicalDisclaimer === 'string' ? parsed.medicalDisclaimer.trim() : '';
+      if (!disclaimer.includes(STANDARD_DISCLAIMER)) {
+        parsed.medicalDisclaimer = disclaimer
+          ? `${disclaimer}\n\n${STANDARD_DISCLAIMER}`
+          : STANDARD_DISCLAIMER;
       }
 
       return res.json(parsed);

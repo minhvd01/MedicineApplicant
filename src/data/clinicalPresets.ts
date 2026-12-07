@@ -1,7 +1,7 @@
 import type { ClinicalCasePreset } from '../types/interaction';
 
 export const FALLBACK_MEDICAL_DISCLAIMER =
-  'Cảnh báo miễn trừ trách nhiệm y khoa: Kết quả phân tích chỉ mang tính chất tham khảo, phục vụ mục đích học tập và tra cứu kiến thức dược lý cho sinh viên ngành Dược. Hệ thống không thay thế chẩn đoán y khoa, quyết định kê đơn hay tư vấn chuyên môn từ bác sĩ điều trị và dược sĩ lâm sàng. Luôn đối chiếu với Dược thư Quốc gia Việt Nam và tờ hướng dẫn sử dụng thuốc chính thức trước khi áp dụng trên lâm sàng.';
+  'Lưu ý: Thông tin chỉ mang tính chất tham khảo học thuật, không thay thế tư vấn của bác sĩ hoặc dược sĩ.';
 
 export const CLINICAL_CASE_PRESETS: ClinicalCasePreset[] = [
   {

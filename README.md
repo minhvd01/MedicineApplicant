@@ -109,17 +109,26 @@ Quy trình bảo trì và phát hành phiên bản mới được thực hiện 
 
 ## 7. Thông tin liên hệ của nhà phát triển (Developer Contact)
 
-- **Họ và tên sinh viên**: `[Điền họ và tên của bạn]`
-- **Mã số sinh viên (MSSV)**: `[Điền MSSV của bạn]`
-- **Lớp / Khoa**: `[Điền Lớp / Khoa của bạn, ví dụ: Khoa Dược]`
+- **Họ và tên sinh viên**: `[Vũ Đắc Minh]`
+- **Mã số sinh viên (MSSV)**: `26250023]`
+- **Lớp / Khoa**: `262501/Khoa KHSK]`
 - **Email học tập**: `lttsdb62@gmail.com`
-- **GitHub cá nhân**: `[Điền đường dẫn GitHub của bạn, ví dụ: https://github.com/username]`
+- **GitHub cá nhân**: `[Điền đường dẫn GitHub của bạn, ví dụ: https://github.com/minhvd01]`
 
 ---
 
 ## 8. Thông tin về bản quyền (License & Copyright)
 
-- **Bản quyền**: © 2026 `[Điền tên tác giả / Nhóm thực hiện]`.
+- **Bản quyền**: © 2026 `[Vũ Đắc Minh]`.
 - **Giấy phép sử dụng**: Dự án được phát hành theo giấy phép mã nguồn mở **MIT License** — cho phép sử dụng, sao chép, chỉnh sửa và phân phối lại cho mục đích học tập và nghiên cứu với điều kiện giữ nguyên thông báo bản quyền.
 - **Tuyên bố miễn trừ trách nhiệm chuyên môn / học thuật**:
   > Ứng dụng **PharmaCheck** được xây dựng phục vụ mục đích học tập và nghiên cứu trong học phần *Nhập môn công nghệ số và Trí tuệ nhân tạo*. Mọi kết quả phân tích do AI tạo ra chỉ mang tính chất tham khảo, không có giá trị pháp lý y khoa và không thay thế chẩn đoán lâm sàng, quyết định kê đơn hay tư vấn chuyên môn từ bác sĩ điều trị và dược sĩ lâm sàng có chứng chỉ hành nghề.
+  ## Cấu hình & Tùy chỉnh AI Agent
+- **Mô hình LLM:** Cấu hình động qua biến môi trường `GEMINI_MODEL` (mặc định: `gemini-2.5-
+flash`).
+- **Tham số sinh nội dung:** `temperature = 0.2` (đảm bảo tính nhất quán, bám sát kiến thức dược
+lý).
+- **System Prompt:** Thiết lập vai trò Dược sĩ lâm sàng, bắt buộc phân loại 3 mức độ tương tác, từ
+chối câu hỏi ngoài phạm vi y dược và luôn đính kèm cảnh báo miễn trừ trách nhiệm.
+- **Biến môi trường bắt buộc:** `GEMINI_API_KEY` và `GEMINI_MODEL` (cấu hình trong Google AI
+Studio Secrets và Vercel Environment Variables).

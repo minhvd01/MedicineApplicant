@@ -145,6 +145,67 @@ export function InteractionResults({ data }: InteractionResultsProps) {
         onSelectInteraction={handleSelectFromGraph}
       />
 
+      {/* 4b. Summary Table + Bullet Points */}
+      {(data.interactions.length > 0 || (data.bulletSummary && data.bulletSummary.length > 0)) && (
+        <section className="border border-slate-200 bg-white rounded-lg overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70">
+            <h3 className="text-sm font-semibold text-slate-900">
+              Bảng tóm tắt tương tác thuốc &amp; Điểm nhấn lâm sàng
+            </h3>
+          </div>
+
+          {data.interactions.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-medium text-slate-500 bg-slate-50/40">
+                    <th className="py-2.5 px-4">Cặp thuốc</th>
+                    <th className="py-2.5 px-4 w-36">Mức độ</th>
+                    <th className="py-2.5 px-4">Cơ chế ngắn gọn</th>
+                    <th className="py-2.5 px-4">Xử trí / Thời điểm uống</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {data.interactions.map((item) => (
+                    <tr
+                      key={`summary-${item.id}`}
+                      onClick={() => handleSelectFromGraph(item.id)}
+                      className="hover:bg-slate-50/70 cursor-pointer"
+                    >
+                      <td className="py-2.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                        {item.drugA} × {item.drugB}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <SeverityIndicator severity={item.severity} compact />
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-700">{item.mechanismShort}</td>
+                      <td className="py-2.5 px-4 text-slate-700">
+                        {item.pharmacistRecommendation}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {data.bulletSummary && data.bulletSummary.length > 0 && (
+            <div className="p-4 sm:p-5 border-t border-slate-200 bg-slate-50/40">
+              <h4 className="text-xs font-semibold text-slate-700 mb-2">
+                Tóm tắt nhanh bằng gạch đầu dòng
+              </h4>
+              <ul className="space-y-1.5 text-sm text-slate-700 list-disc pl-5">
+                {data.bulletSummary.map((point, idx) => (
+                  <li key={idx} className="leading-relaxed">
+                    {point}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* 5. Detailed Interactions List */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

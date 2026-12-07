@@ -24,6 +24,7 @@ export interface InteractionAnalysisResponse {
   recognizedMedications: RecognizedMedication[];
   overallSummary: string;
   interactions: DrugInteraction[];
+  bulletSummary?: string[];
   safeNotes: string[];
   unrecognizedEntries: string[];
   medicalDisclaimer: string;
