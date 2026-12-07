@@ -26,7 +26,7 @@
 - **Phân loại mức độ nghiêm trọng**: Chia rõ 3 cấp độ (**Nghiêm trọng**, **Trung bình**, **Nhẹ**) kèm bộ lọc trực quan và sơ đồ mạng lưới tương tác thuốc (SVG) giúp nhận diện nhanh các cặp nguy cơ cao.
 - **Giải thích cơ chế & hướng xử trí**: Tóm tắt ngắn gọn cơ chế dược động học / dược lực học, hệ quả lâm sàng và khuyến nghị theo dõi hoặc xử trí thực tế của dược sĩ.
 - **Cảnh báo miễn trừ trách nhiệm y khoa**: Luôn hiển thị thông báo miễn trừ trách nhiệm y khoa rõ ràng ở cuối kết quả phân tích để đảm bảo an toàn học thuật và thực hành.
-
+- **Chatbot hội thoại đa lượt có ghi nhớ ngữ cảnh phiên (v2.0) 
 ---
 
 ## 4. Cách triển khai ứng dụng (Deployment & Installation)
@@ -85,6 +85,7 @@
    - Quan sát **Sơ đồ mạng lưới tương tác thuốc** (có thể nhấp vào từng đường nối để cuộn tới cặp tương tác tương ứng).
    - Dùng thanh lọc theo mức độ để xem chi tiết từng cặp tương tác: **Cơ chế dược lý**, **Hệ quả lâm sàng** và **Khuyến nghị của Dược sĩ**.
    - Đọc kỹ phần **Cảnh báo miễn trừ trách nhiệm y khoa** ở cuối kết quả.
+5. - **Chatbot hội thoại đa lượt có ghi nhớ ngữ cảnh phiên (v2.0) 
 
 ---
 
@@ -124,8 +125,7 @@ Quy trình bảo trì và phát hành phiên bản mới được thực hiện 
 - **Tuyên bố miễn trừ trách nhiệm chuyên môn / học thuật**:
   > Ứng dụng **PharmaCheck** được xây dựng phục vụ mục đích học tập và nghiên cứu trong học phần *Nhập môn công nghệ số và Trí tuệ nhân tạo*. Mọi kết quả phân tích do AI tạo ra chỉ mang tính chất tham khảo, không có giá trị pháp lý y khoa và không thay thế chẩn đoán lâm sàng, quyết định kê đơn hay tư vấn chuyên môn từ bác sĩ điều trị và dược sĩ lâm sàng có chứng chỉ hành nghề.
   ## Cấu hình & Tùy chỉnh AI Agent
-- **Mô hình LLM:** Cấu hình động qua biến môi trường `GEMINI_MODEL` (mặc định: `gemini-2.5-
-flash`).
+- **Mô hình LLM:** Cấu hình động qua biến môi trường `GEMINI_MODEL` (mặc định: `models/gemini-3.5-flash-lite`).
 - **Tham số sinh nội dung:** `temperature = 0.2` (đảm bảo tính nhất quán, bám sát kiến thức dược
 lý).
 - **System Prompt:** Thiết lập vai trò Dược sĩ lâm sàng, bắt buộc phân loại 3 mức độ tương tác, từ

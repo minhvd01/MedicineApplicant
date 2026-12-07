@@ -3,32 +3,22 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { Type } from '@google/genai';
+import {
+  getGeminiClient,
+  getConfiguredModel,
+  resetChatSession,
+  sendChatMessage,
+  STANDARD_DISCLAIMER,
+  SYSTEM_INSTRUCTION,
+  type ClientHistoryTurn,
+} from './services/geminiService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-
-const STANDARD_DISCLAIMER =
-  'Lưu ý: Thông tin chỉ mang tính chất tham khảo học thuật, không thay thế tư vấn của bác sĩ hoặc dược sĩ.';
-
-function getAiClient() {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return null;
-  }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
 
 function parseMedicationsList(rawText: string): string[] {
   return rawText
@@ -37,13 +27,77 @@ function parseMedicationsList(rawText: string): string[] {
     .filter((item) => item.length > 0);
 }
 
-const SYSTEM_INSTRUCTION =
-  'Bạn là một Dược sĩ lâm sàng giàu kinh nghiệm tại Việt Nam. Nhiệm vụ của bạn là phân tích tương tác thuốc, phân loại rõ 3 mức độ (Nhẹ, Trung bình, Nghiêm trọng), giải thích cơ chế ngắn gọn bằng tiếng Việt dễ hiểu, đề xuất thời điểm uống thuốc hợp lý nếu có tương tác hấp thu. Nếu người dùng hỏi nội dung không liên quan đến y dược, hãy lịch sự từ chối. Luôn kết thúc bằng dòng cảnh báo: Lưu ý: Thông tin chỉ mang tính chất tham khảo học thuật, không thay thế tư vấn của bác sĩ hoặc dược sĩ.';
-
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
+  // Multi-turn clinical pharmacist chat endpoint
+  app.post('/api/chat', async (req, res) => {
+    try {
+      const sessionId =
+        typeof req.body?.sessionId === 'string' && req.body.sessionId.trim()
+          ? req.body.sessionId.trim()
+          : '';
+      const message =
+        typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+      const history = Array.isArray(req.body?.history)
+        ? (req.body.history as ClientHistoryTurn[])
+        : undefined;
+
+      if (!sessionId) {
+        return res.status(400).json({ error: 'Thiếu mã phiên hội thoại (sessionId).' });
+      }
+      if (!message) {
+        return res.status(400).json({ error: 'Vui lòng nhập câu hỏi hoặc danh sách thuốc.' });
+      }
+      if (message.length > 4000) {
+        return res.status(400).json({
+          error: 'Nội dung tin nhắn quá dài (tối đa 4000 ký tự). Vui lòng rút gọn lại.',
+        });
+      }
+
+      const result = await sendChatMessage(sessionId, message, history);
+      return res.json({
+        sessionId,
+        reply: result.reply,
+        model: result.model,
+      });
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Lỗi không xác định khi xử lý hội thoại.';
+      console.error('Gemini chat error:', err);
+
+      if (message.startsWith('MISSING_API_KEY:')) {
+        return res.status(500).json({ error: message.replace('MISSING_API_KEY:', '').trim() });
+      }
+      if (message.includes('API_KEY_INVALID') || message.includes('PERMISSION_DENIED')) {
+        return res.status(403).json({
+          error:
+            'Khóa API Gemini không hợp lệ hoặc thiếu quyền truy cập. Vui lòng kiểm tra trong Settings > Secrets.',
+        });
+      }
+      if (message.includes('RESOURCE_EXHAUSTED') || message.includes('429')) {
+        return res.status(429).json({
+          error: 'Hệ thống đang đạt giới hạn lượt gọi API. Vui lòng thử lại sau ít phút.',
+        });
+      }
+
+      return res.status(500).json({
+        error: `Không thể nhận phản hồi từ Dược sĩ AI: ${message}`,
+      });
+    }
+  });
+
+  // Reset multi-turn session context
+  app.post('/api/chat/reset', (req, res) => {
+    const sessionId =
+      typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
+    if (sessionId) {
+      resetChatSession(sessionId);
+    }
+    return res.json({ ok: true });
+  });
+
+  // Structured interaction analysis endpoint (preserved for compatibility)
   app.post('/api/analyze-interactions', async (req, res) => {
     try {
       const medicationsText =
@@ -65,7 +119,7 @@ async function startServer() {
         });
       }
 
-      const ai = getAiClient();
+      const ai = getGeminiClient();
       if (!ai) {
         return res.status(500).json({
           error:
@@ -73,23 +127,16 @@ async function startServer() {
         });
       }
 
-      const modelName = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+      const modelName = getConfiguredModel();
 
       const userPrompt = [
-        'Hãy phân tích danh sách thuốc bệnh nhân đang sử dụng dưới đây và trình bày kết quả dưới dạng bảng tóm tắt kèm gạch đầu dòng rõ ràng (bao gồm: chuẩn hóa hoạt chất, bảng tóm tắt các cặp tương tác theo 3 mức độ Nhẹ/Trung bình/Nghiêm trọng, giải thích cơ chế ngắn gọn, đề xuất thời điểm uống thuốc hợp lý nếu có tương tác hấp thu, và các gạch đầu dòng lưu ý chính):',
+        'Hãy phân tích danh sách thuốc bệnh nhân đang sử dụng dưới đây và trình bày kết quả dưới dạng bảng tóm tắt kèm gạch đầu dòng rõ ràng:',
         '',
         'Danh sách thuốc nhập vào:',
         parsedMeds.map((med, idx) => `- ${idx + 1}. ${med}`).join('\n'),
         patientContext ? `\nThông tin lâm sàng bổ sung của bệnh nhân: ${patientContext}` : '',
-        '',
-        'Yêu cầu định dạng đầu ra JSON tương ứng để hiển thị thành bảng tóm tắt và danh sách gạch đầu dòng:',
-        '- Trường "interactions": liệt kê đầy đủ từng cặp tương tác (sắp xếp Nghiêm trọng -> Trung bình -> Nhẹ) để dựng bảng tóm tắt.',
-        '- Trường "bulletSummary": các ý gạch đầu dòng ngắn gọn, súc tích tóm tắt tương tác nổi bật và lịch/thời điểm uống thuốc hợp lý (ví dụ giãn cách mấy giờ nếu có tương tác hấp thu).',
-        '- Trường "safeNotes": các gạch đầu dòng ghi chú thực hành lâm sàng bổ sung.',
-        '- Trường "medicalDisclaimer": luôn kết thúc bằng đúng dòng cảnh báo: "Lưu ý: Thông tin chỉ mang tính chất tham khảo học thuật, không thay thế tư vấn của bác sĩ hoặc dược sĩ."',
-        '- Nếu nội dung người dùng nhập không liên quan đến y dược, hãy lịch sự từ chối trong "overallSummary", để trống "interactions", và vẫn kết thúc bằng dòng cảnh báo trên.',
       ]
-        .filter((line) => line !== undefined)
+        .filter(Boolean)
         .join('\n');
 
       const response = await ai.models.generateContent({
@@ -104,64 +151,34 @@ async function startServer() {
             properties: {
               recognizedMedications: {
                 type: Type.ARRAY,
-                description: 'Danh sách các thuốc được nhận diện và chuẩn hóa hoạt chất (INN).',
                 items: {
                   type: Type.OBJECT,
                   properties: {
-                    inputName: { type: Type.STRING, description: 'Tên thuốc người dùng đã nhập.' },
-                    activeIngredient: {
-                      type: Type.STRING,
-                      description: 'Tên hoạt chất chuẩn (INN).',
-                    },
-                    drugClass: {
-                      type: Type.STRING,
-                      description: 'Nhóm dược lý chính bằng tiếng Việt.',
-                    },
+                    inputName: { type: Type.STRING },
+                    activeIngredient: { type: Type.STRING },
+                    drugClass: { type: Type.STRING },
                   },
                   required: ['inputName', 'activeIngredient', 'drugClass'],
                 },
               },
-              overallSummary: {
-                type: Type.STRING,
-                description:
-                  'Nhận định tổng quan ngắn gọn của dược sĩ lâm sàng hoặc lời từ chối lịch sự nếu nội dung không liên quan đến y dược.',
-              },
+              overallSummary: { type: Type.STRING },
               interactions: {
                 type: Type.ARRAY,
-                description: 'Dữ liệu bảng tóm tắt các cặp tương tác thuốc phát hiện được.',
                 items: {
                   type: Type.OBJECT,
                   properties: {
-                    id: { type: Type.STRING, description: 'Mã định danh ngắn cho cặp tương tác.' },
-                    drugA: { type: Type.STRING, description: 'Tên hoạt chất thứ nhất.' },
-                    drugB: { type: Type.STRING, description: 'Tên hoạt chất thứ hai.' },
-                    severity: {
-                      type: Type.STRING,
-                      enum: ['Nghiêm trọng', 'Trung bình', 'Nhẹ'],
-                      description: 'Phân loại mức độ nghiêm trọng.',
-                    },
+                    id: { type: Type.STRING },
+                    drugA: { type: Type.STRING },
+                    drugB: { type: Type.STRING },
+                    severity: { type: Type.STRING, enum: ['Nghiêm trọng', 'Trung bình', 'Nhẹ'] },
                     mechanismCategory: {
                       type: Type.STRING,
                       enum: ['Dược động học', 'Dược lực học', 'Hỗn hợp'],
-                      description: 'Phân loại nhóm cơ chế tương tác.',
                     },
-                    mechanismShort: {
-                      type: Type.STRING,
-                      description: 'Giải thích cơ chế dược lý ngắn gọn bằng tiếng Việt dễ hiểu.',
-                    },
-                    clinicalConsequence: {
-                      type: Type.STRING,
-                      description: 'Hệ quả lâm sàng có thể xảy ra trên bệnh nhân.',
-                    },
-                    pharmacistRecommendation: {
-                      type: Type.STRING,
-                      description:
-                        'Hướng xử trí của dược sĩ lâm sàng và đề xuất thời điểm uống thuốc hợp lý nếu có tương tác hấp thu.',
-                    },
-                    evidenceLevel: {
-                      type: Type.STRING,
-                      description: 'Mức độ chứng cứ y văn (ví dụ: Tốt, Trung bình, Khá).',
-                    },
+                    mechanismShort: { type: Type.STRING },
+                    clinicalConsequence: { type: Type.STRING },
+                    pharmacistRecommendation: { type: Type.STRING },
+                    evidenceLevel: { type: Type.STRING },
                   },
                   required: [
                     'id',
@@ -178,26 +195,17 @@ async function startServer() {
               },
               bulletSummary: {
                 type: Type.ARRAY,
-                description:
-                  'Các gạch đầu dòng tóm tắt ngắn gọn kết quả phân tích và gợi ý thời điểm uống thuốc hợp lý.',
                 items: { type: Type.STRING },
               },
               safeNotes: {
                 type: Type.ARRAY,
-                description:
-                  'Các gạch đầu dòng ghi chú thực hành lâm sàng bổ sung hoặc các thuốc an toàn chưa ghi nhận tương tác đáng kể.',
                 items: { type: Type.STRING },
               },
               unrecognizedEntries: {
                 type: Type.ARRAY,
-                description: 'Các mục nhập không phải là tên thuốc hợp lệ hoặc không rõ ràng.',
                 items: { type: Type.STRING },
               },
-              medicalDisclaimer: {
-                type: Type.STRING,
-                description:
-                  'Luôn kết thúc bằng: Lưu ý: Thông tin chỉ mang tính chất tham khảo học thuật, không thay thế tư vấn của bác sĩ hoặc dược sĩ.',
-              },
+              medicalDisclaimer: { type: Type.STRING },
             },
             required: [
               'recognizedMedications',
@@ -220,7 +228,8 @@ async function startServer() {
       }
 
       const parsed = JSON.parse(rawJson);
-      const disclaimer = typeof parsed.medicalDisclaimer === 'string' ? parsed.medicalDisclaimer.trim() : '';
+      const disclaimer =
+        typeof parsed.medicalDisclaimer === 'string' ? parsed.medicalDisclaimer.trim() : '';
       if (!disclaimer.includes(STANDARD_DISCLAIMER)) {
         parsed.medicalDisclaimer = disclaimer
           ? `${disclaimer}\n\n${STANDARD_DISCLAIMER}`
@@ -231,19 +240,6 @@ async function startServer() {
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Lỗi không xác định khi phân tích.';
       console.error('Gemini interaction analysis error:', err);
-
-      if (message.includes('API_KEY_INVALID') || message.includes('PERMISSION_DENIED')) {
-        return res.status(403).json({
-          error:
-            'Khóa API Gemini không hợp lệ hoặc thiếu quyền truy cập. Vui lòng kiểm tra trong Settings > Secrets.',
-        });
-      }
-      if (message.includes('RESOURCE_EXHAUSTED') || message.includes('429')) {
-        return res.status(429).json({
-          error: 'Hệ thống đang đạt giới hạn lượt gọi API. Vui lòng thử lại sau ít phút.',
-        });
-      }
-
       return res.status(500).json({
         error: `Không thể hoàn tất phân tích tương tác thuốc: ${message}`,
       });
